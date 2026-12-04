@@ -32,16 +32,26 @@ def read_provider_name():  # Define a small configuration helper so provider sel
     return "fake"  # Use the deterministic fake provider when the caller does not select another provider explicitly.
 
 
-def build_demo_input():  # Define deterministic domain input that can be compared with the Week 6 relational model.
+def build_demo_input(overbooked=False):  # Define deterministic domain input that can be compared with the Week 6 relational model.
     student = Student(student_id=1, name="Alex Student")  # Create the same example student used throughout the semester project.
     assignments = [  # Create the small deterministic assignment collection used by the laboratory.
         Assignment(assignment_id=111, title="Agent Design Patterns", deadline=date(2026, 11, 17), estimated_hours=3.0, priority=1),
         Assignment(assignment_id=112, title="Multi-Agent Coordination", deadline=date(2026, 11, 19), estimated_hours=1.5, priority=2),
-    ]  # Finish the deterministic assignment list.
+    ]  # Finish the standard deterministic assignment list.
+    if overbooked:  # Add a third assignment when testing slot contention against two available calendar slots.
+        assignments.append(
+            Assignment(assignment_id=113, title="Safe Scheduling & Reflection", deadline=date(2026, 11, 21), estimated_hours=1.5, priority=3)
+        )
     return student, assignments  # Return both deterministic input values to the composition root.
 
 
-def print_plan(plan):  # Define a presentation helper that displays generated plan items.
+def print_outcome(plan, coordinator):  # Display approved schedules safely and block rejected candidates from looking approved.
+    reflection = coordinator.last_reflection  # Read the latest reflection result if reflection ran.
+    if reflection is not None and not reflection.accepted:  # Do not present a rejected schedule as an approved plan.
+        reasons = "; ".join(reflection.issues) if reflection.issues else "scheduling conflict detected"
+        print(f"VERDICT -> NOT APPROVED (REJECTED): {reasons}")
+        print("SCHEDULE -> Suppressed; candidate plan contains conflicts and is not safe to follow.")
+        return
     for item in plan.items:  # Iterate through every PlanItem returned by the application layer.
         print(f"PLAN -> {item.scheduled_slot}: {item.assignment.title} ({item.planned_hours} h)")  # Print one readable summary line for each scheduled assignment.
 
@@ -51,7 +61,8 @@ if __name__ == "__main__":  # Execute the following composition-root code only w
         reset_database()  # Remove any earlier runtime database so generated identifiers start predictably.
     initialize_database(DATABASE_FILE)  # Create all normalized relational tables if they do not already exist.
     print(f"DATABASE -> schema ready at {DATABASE_FILE}")  # Confirm that the relational schema is ready before application work begins.
-    student, assignments = build_demo_input()  # Build the deterministic student and assignment objects.
+    overbooked = "--overbooked" in sys.argv  # Detect the deterministic three-assignment / two-slot conflict scenario.
+    student, assignments = build_demo_input(overbooked=overbooked)  # Build the deterministic student and assignment objects.
     no_assignments = "--no-assignments" in sys.argv  # Detect the scenario where the user supplies no assignments.
     calendar_fails = "--calendar-fail" in sys.argv  # Detect the scenario where the external calendar tool fails.
     selected_assignments = [] if no_assignments else assignments  # Select the appropriate assignment list for the requested scenario.
@@ -74,4 +85,4 @@ if __name__ == "__main__":  # Execute the following composition-root code only w
     reflection_agent = ReflectionAgent(policy)  # Share the tested Week 10 policy.
     coordinator = AgentCoordinator(planning_agent, reflection_agent, memory)  # Compose the agent roles.
     plan = coordinator.run(student, selected_assignments)  # Run planning and conditional reflection.
-    print_plan(plan)  # Preserve the original user-facing plan display.
+    print_outcome(plan, coordinator)  # Render approved items or explicit rejection without mislabeling rejected plans.
